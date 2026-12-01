@@ -283,13 +283,16 @@ REPORT_COLUMNS = ["File", "Page", "Barcode regions", "Detection method", "Review
                   "Reviewed by user", "Review reasons", "Error", "Output file"]
 
 
-def write_report(entries: Iterable[DocumentEntry], csv_path: Path) -> Path:
+def write_report(entries: Iterable[DocumentEntry], csv_path: Path, region_column: str = "Barcode regions",
+                 method_column: str = "Detection method") -> Path:
     """CSV with one row per page. Decoded barcode *content* is never written."""
     csv_path = Path(csv_path)
     csv_path.parent.mkdir(parents=True, exist_ok=True)
+    cols = [region_column if c == "Barcode regions" else method_column if c == "Detection method" else c
+            for c in REPORT_COLUMNS]
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
-        w.writerow(REPORT_COLUMNS)
+        w.writerow(cols)
         for e in entries:
             if e.error and not e.pages:
                 w.writerow([str(e.path), "-", 0, "none", "Yes", "No", "File could not be processed", e.error, ""])

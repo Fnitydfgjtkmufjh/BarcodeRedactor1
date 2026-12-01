@@ -97,3 +97,55 @@ def test_full_workflow(app, tmp_path):
     assert summaries and summaries[0]["saved"] == 1 and summaries[0]["failed"] == 1
     assert list(out.glob("redaction_report_*.csv"))
     win.close()
+
+
+def test_batch_window_workflow(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("BATCHREDACTOR_PROFILES", str(tmp_path / "profiles"))
+    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path / "cfg2"))
+    import io
+
+    import img2pdf
+    from PIL import Image
+
+    from batch_redactor.core.synth_forms import make_form
+    from batch_redactor.gui.main_window import BatchWindow
+
+    src = tmp_path / "in"
+    src.mkdir()
+    b = io.BytesIO()
+    Image.fromarray(make_form(300, seed=1).image).save(b, "PNG", dpi=(300, 300))
+    (src / "icf.pdf").write_bytes(img2pdf.convert([b.getvalue()]))
+    win = BatchWindow()
+    win.show()
+    assert win.cmb_profile.count() == 2  # starter profiles
+    i = win.cmb_profile.findText("Example - Clinical trial participant identifiers")
+    win.cmb_profile.setCurrentIndex(i)
+    assert win.profile is not None and win.lst_rules.count() == len(win.profile.rules)
+    # toggle a rule off and on (saved to the profile file)
+    it = win.lst_rules.item(0)
+    it.setCheckState(Qt.CheckState.Unchecked)
+    assert win.profile.rules[0].enabled is False
+    it.setCheckState(Qt.CheckState.Checked)
+    win.ed_out.setText(str(tmp_path / "out"))
+    win.add_paths([str(src)])
+    wait_idle(app, win)
+    win.tree.setCurrentItem(win.tree.topLevelItem(0))
+    app.processEvents()
+    win.detect_barcodes()
+    wait_idle(app, win)
+    assert win.entries[0].barcode_count >= 6
+    summaries = []
+    win._show_summary = lambda r: summaries.append(r)
+    win.save_files(skip_review_check=True)
+    wait_idle(app, win)
+    assert (tmp_path / "out" / "icf_redacted.pdf").exists()
+    # rule dialog opens and validates without a document-picker
+    from batch_redactor.core.profile import Rule
+    from batch_redactor.gui.rule_dialog import RuleDialog
+
+    for t in ("label_value", "words", "pattern", "signature", "barcode", "image", "fixed_area"):
+        d = RuleDialog(Rule(t), win)
+        d.show()
+        app.processEvents()
+        d.close()
+    win.close()

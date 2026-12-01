@@ -1,4 +1,8 @@
-# Barcode Redactor
+# Barcode Redactor & Batch Redactor
+
+> **New: Batch Redactor** – redact *what you choose* per batch (text after labels, names, numbers,
+> patient signatures/initials while keeping the investigator's, barcodes, logos, stamps) with saved
+> profiles. See [BATCH_REDACTOR.md](BATCH_REDACTOR.md). The rest of this file describes Barcode Redactor.
 
 A portable Windows desktop app that finds barcodes on **scanned** documents (PDF, JPG, PNG, TIFF)
 and **permanently** removes them by overwriting the pixels. It's built for medical lab reports that

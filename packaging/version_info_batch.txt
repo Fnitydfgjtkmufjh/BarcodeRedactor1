@@ -1,0 +1,15 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(1, 0, 0, 0), prodvers=(1, 0, 0, 0), mask=0x3f, flags=0x0, OS=0x40004,
+                    fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('CompanyName', 'Batch Redactor'),
+      StringStruct('FileDescription', 'Batch Redactor - offline profile-based redaction of scanned documents'),
+      StringStruct('FileVersion', '1.0.0'),
+      StringStruct('InternalName', 'BatchRedactor'),
+      StringStruct('OriginalFilename', 'BatchRedactor.exe'),
+      StringStruct('ProductName', 'Batch Redactor'),
+      StringStruct('ProductVersion', '1.0.0')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

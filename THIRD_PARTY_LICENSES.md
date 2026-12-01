@@ -1,4 +1,4 @@
-# Third-party components bundled in BarcodeRedactor.exe
+# Third-party components bundled in BarcodeRedactor.exe and BatchRedactor.exe
 
 | Component | Purpose | Licence | Notes for redistribution |
 |---|---|---|---|
@@ -11,6 +11,9 @@
 | pikepdf / qpdf | PDF writing backend of img2pdf | MPL-2.0 / Apache-2.0 | include notice; source at https://github.com/pikepdf/pikepdf |
 | Pillow (+ libjpeg-turbo, libtiff, zlib, libpng, freetype) | image I/O | MIT-CMU (HPND); bundled libs under IJG/BSD/zlib/libpng/FTL licences | include notice |
 | NumPy (+ OpenBLAS) | arrays | BSD-3-Clause | include notice |
+| Tesseract OCR 5 (Batch Redactor only) | offline text recognition | Apache-2.0 | include notice; source at https://github.com/tesseract-ocr/tesseract |
+| Leptonica (+ image libraries bundled with Tesseract) | image I/O for Tesseract | BSD-2-Clause (libs: libpng, libjpeg, libtiff, zlib, … under their permissive licences) | include notice |
+| tessdata_fast language models (eng, hin, guj, mar) | OCR models | Apache-2.0 | include notice |
 | PyInstaller bootloader | packaging | GPL-2.0 **with bootloader exception** | the exception allows distributing the resulting exe under any licence |
 
 Full licence texts are installed with each package (`site-packages/<package>-*.dist-info/`) and

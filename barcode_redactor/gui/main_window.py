@@ -27,14 +27,38 @@ RESOURCES = Path(__file__).resolve().parent.parent / "resources"
 
 
 class MainWindow(QMainWindow):
+    # Hooks so other apps (e.g. Batch Redactor) can reuse this window.
+    APP_TITLE = "Barcode Redactor"
+    SETTINGS_NAME = "BarcodeRedactor"
+    RESOURCES_DIR = RESOURCES
+    T = {
+        "detect": "Detect Barcodes", "redact": "Redact Barcodes", "detecting": "Detecting barcodes",
+        "item": "barcode region", "items_found": "barcode region(s)", "reviewed_tip":
+        "Confirm that you checked this page and every barcode is covered",
+        "none_found": "no barcode was found", "all_found": "All pages had barcodes detected or were reviewed.",
+        "all_have": "All pages have barcode regions. Check the redacted preview, then click Save.",
+        "no_reason_prefix": "No barcode",
+    }
+    LEGEND = ("<span style='color:#16a34a'>■</span> decoded &nbsp; "
+              "<span style='color:#2563eb'>■</span> visual &nbsp; "
+              "<span style='color:#ea580c'>■</span> low confidence &nbsp; "
+              "<span style='color:#9333ea'>■</span> manual &nbsp; "
+              "<span style='color:#f59e0b'>┅</span> barcode-like, not redacted (double-click to redact)")
+
+    def make_engine(self, opts: Options, is_cancelled=lambda: False):
+        return Engine(opts, is_cancelled=is_cancelled)
+
+    def make_report(self, entries, path):
+        return write_report(entries, path)
+
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Barcode Redactor")
-        icon = RESOURCES / "icon.png"
+        self.setWindowTitle(self.APP_TITLE)
+        icon = self.RESOURCES_DIR / "icon.png"
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
         self.settings = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
-                                  "BarcodeRedactor", "BarcodeRedactor")
+                                  self.SETTINGS_NAME, self.SETTINGS_NAME)
         self.entries: list[DocumentEntry] = []
         self.cur_entry: int = -1
         self.cur_page: int = 0
@@ -82,8 +106,8 @@ class MainWindow(QMainWindow):
         for a in (self.act_files, self.act_folder, self.act_clear):
             tb.addAction(a)
         tb.addSeparator()
-        self.btn_detect = self._primary("Detect Barcodes", "SP_FileDialogContentsView", self.detect_barcodes)
-        self.btn_redact = self._primary("Redact Barcodes", "SP_DialogApplyButton", self.redact_barcodes)
+        self.btn_detect = self._primary(self.T["detect"], "SP_FileDialogContentsView", self.detect_barcodes)
+        self.btn_redact = self._primary(self.T["redact"], "SP_DialogApplyButton", self.redact_barcodes)
         self.btn_save = self._primary("Save Redacted Files", "SP_DialogSaveButton", self.save_files)
         for b in (self.btn_detect, self.btn_redact, self.btn_save):
             tb.addWidget(b)
@@ -204,7 +228,7 @@ class MainWindow(QMainWindow):
         self.btn_redetect = self._tool("Re-detect page", "SP_BrowserReload", self._redetect_page,
                                        tip="Discard manual changes and run detection on this page again")
         self.chk_reviewed = QCheckBox("Page reviewed")
-        self.chk_reviewed.setToolTip("Confirm that you checked this page and every barcode is covered")
+        self.chk_reviewed.setToolTip(self.T["reviewed_tip"])
         self.chk_reviewed.toggled.connect(self._on_reviewed_toggled)
         for b in (self.btn_draw, self.btn_remove, self.btn_redetect):
             edit.addWidget(b)
@@ -229,11 +253,8 @@ class MainWindow(QMainWindow):
             cl.addWidget(v, 1)
             views.addWidget(c)
         lay.addWidget(views, 1)
-        legend = QLabel("<span style='color:#16a34a'>■</span> decoded &nbsp; "
-                        "<span style='color:#2563eb'>■</span> visual &nbsp; "
-                        "<span style='color:#ea580c'>■</span> low confidence &nbsp; "
-                        "<span style='color:#9333ea'>■</span> manual &nbsp; "
-                        "<span style='color:#f59e0b'>┅</span> barcode-like, not redacted (double-click to redact)")
+        legend = QLabel(self.LEGEND)
+        legend.setWordWrap(True)
         legend.setProperty("muted", True)
         lay.addWidget(legend)
 
@@ -382,7 +403,7 @@ class MainWindow(QMainWindow):
     def _on_detect_option(self, *_):
         if any(e.pages for e in self.entries):
             self._detect_settings_dirty = True
-            self._set_status("Detection settings changed – click Detect Barcodes to re-scan.")
+            self._set_status(f"Detection settings changed – click {self.T['detect']} to re-scan.")
 
     def _on_redaction_option(self, *_):
         self._update_redacted_preview()
@@ -599,7 +620,7 @@ class MainWindow(QMainWindow):
         if p.error:
             self._set_banner(f"✖ Error on this page: {p.error}", "error")
         elif not p.detected and not p.edited:
-            self._set_banner("This page has not been scanned yet. Click Detect Barcodes.", "info")
+            self._set_banner(f"This page has not been scanned yet. Click {self.T['detect']}.", "info")
         elif p.reviewed:
             self._set_banner(f"✔ Reviewed — {n} region{'s' if n != 1 else ''} will be redacted.", "ok")
         elif p.review_required:
@@ -607,7 +628,7 @@ class MainWindow(QMainWindow):
             self._set_banner(f"⚠ Needs review: {why}. Correct the boxes if needed, then tick "
                              "“Page reviewed”.", "warn")
         else:
-            self._set_banner(f"✔ {n} barcode region{'s' if n != 1 else ''} found ({p.method_label}). "
+            self._set_banner(f"✔ {n} {self.T['item']}{'s' if n != 1 else ''} found ({p.method_label}). "
                              "Check the redacted preview.", "ok")
 
     @Slot(float)
@@ -673,7 +694,7 @@ class MainWindow(QMainWindow):
         p.reviewed = True  # the user has looked at this page and corrected it
         p.review_reasons = [r for r in p.review_reasons if "not redacted" not in r]
         if p.regions:
-            p.review_reasons = [r for r in p.review_reasons if not r.startswith("No barcode")]
+            p.review_reasons = [r for r in p.review_reasons if not r.startswith(self.T["no_reason_prefix"])]
         self.chk_reviewed.blockSignals(True)
         self.chk_reviewed.setChecked(True)
         self.chk_reviewed.blockSignals(False)
@@ -699,7 +720,7 @@ class MainWindow(QMainWindow):
         try:
             p = e.page(self.cur_page)
             p.edited = False
-            eng = Engine(self.options())
+            eng = self.make_engine(self.options())
             with open_document(e.path) as doc:
                 rp = doc.render(self.cur_page, min(doc.native_dpi(self.cur_page), 300))
                 eng.detect_rendered(p, rp)
@@ -792,7 +813,7 @@ class MainWindow(QMainWindow):
                     e.error, e.status = f"{type(ex).__name__}: {ex}", "Error"
                 w.entryUpdated.emit(i)
                 w.progress.emit(k + 1, len(idxs), f"Counting pages: {e.name}")
-            return {"message": "Files added. Click Detect Barcodes (or Redact Barcodes) to continue."}
+            return {"message": f"Files added. Click {self.T['detect']} (or {self.T['redact']}) to continue."}
 
         return fn
 
@@ -800,7 +821,7 @@ class MainWindow(QMainWindow):
         entries = list(self.entries)
 
         def fn(w):
-            eng = Engine(opts, is_cancelled=w.is_cancelled)
+            eng = self.make_engine(opts, is_cancelled=w.is_cancelled)
             total = sum(max(e.page_count, 1) for e in entries)
             done = 0
             for i, e in enumerate(entries):
@@ -824,7 +845,7 @@ class MainWindow(QMainWindow):
                 w.entryUpdated.emit(i)
             flagged = sum(e.pages_needing_review for e in entries)
             codes = sum(e.barcode_count for e in entries)
-            msg = f"Detection finished: {codes} barcode region(s)."
+            msg = f"Detection finished: {codes} {self.T['items_found']}."
             msg += f" {flagged} page(s) need review." if flagged else " No pages flagged."
             return {"message": msg}
 
@@ -834,7 +855,7 @@ class MainWindow(QMainWindow):
         entries = list(self.entries)
 
         def fn(w):
-            eng = Engine(opts, is_cancelled=w.is_cancelled)
+            eng = self.make_engine(opts, is_cancelled=w.is_cancelled)
             total = sum(max(e.page_count, 1) for e in entries)
             done, saved, failed = 0, 0, 0
             for i, e in enumerate(entries):
@@ -854,7 +875,7 @@ class MainWindow(QMainWindow):
                     done += max(e.page_count, 1)
                 w.entryUpdated.emit(i)
             stamp = _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-            report = write_report(entries, out_dir / f"redaction_report_{stamp}.csv")
+            report = self.make_report(entries, out_dir / f"redaction_report_{stamp}.csv")
             flagged = sum(1 for e in entries for p in e.pages.values() if p.review_required and not p.reviewed)
             return {"summary": True, "saved": saved, "failed": failed, "flagged": flagged,
                     "report": str(report), "out_dir": str(out_dir),
@@ -868,7 +889,7 @@ class MainWindow(QMainWindow):
             return
         self._detect_settings_dirty = False
         self._save_settings()
-        self._run_task("Detecting barcodes", self._task_detect(True, self.options()))
+        self._run_task(self.T["detecting"], self._task_detect(True, self.options()))
 
     def redact_barcodes(self):
         if not self.entries:
@@ -879,7 +900,7 @@ class MainWindow(QMainWindow):
             return
         force = self._detect_settings_dirty
         self._detect_settings_dirty = False
-        self._run_task("Detecting barcodes", self._task_detect(force, self.options()), after=self._after_redact)
+        self._run_task(self.T["detecting"], self._task_detect(force, self.options()), after=self._after_redact)
 
     def _after_redact(self):
         flagged = sum(e.pages_needing_review for e in self.entries)
@@ -888,7 +909,7 @@ class MainWindow(QMainWindow):
             self._set_status(f"{flagged} page(s) need your review. Fix the boxes, tick “Page reviewed”, "
                              "then click Save Redacted Files.")
         else:
-            self._set_status("All pages have barcode regions. Check the redacted preview, then click Save.")
+            self._set_status(self.T["all_have"])
 
     def choose_output(self) -> bool:
         start = self.ed_out.text() or str(Path.home() / "Documents")
@@ -913,7 +934,7 @@ class MainWindow(QMainWindow):
                 box = QMessageBox(self)
                 box.setIcon(QMessageBox.Icon.Warning)
                 box.setWindowTitle("Pages need review")
-                box.setText(f"{pending} page(s) have not been reviewed: no barcode was found, detection was "
+                box.setText(f"{pending} page(s) have not been reviewed: {self.T['none_found']}, detection was "
                             "uncertain, or the page has not been scanned yet.")
                 box.setInformativeText("These pages will be marked “Review required” in the CSV report.")
                 review = box.addButton("Review now", QMessageBox.ButtonRole.RejectRole)
@@ -935,10 +956,10 @@ class MainWindow(QMainWindow):
         if r["failed"]:
             text += f"\n{r['failed']} file(s) could not be processed."
         if r["flagged"]:
-            text += (f"\n{r['flagged']} page(s) were not confirmed by a reviewer (no barcode found or uncertain)."
+            text += (f"\n{r['flagged']} page(s) were not confirmed by a reviewer (nothing found or uncertain)."
                      " Please check them – they are marked in the report.")
         else:
-            text += "\nAll pages had barcodes detected or were reviewed."
+            text += "\n" + self.T["all_found"]
         box.setText(text)
         box.setInformativeText(f"Report: {r['report']}")
         open_btn = box.addButton("Open output folder", QMessageBox.ButtonRole.ActionRole)
