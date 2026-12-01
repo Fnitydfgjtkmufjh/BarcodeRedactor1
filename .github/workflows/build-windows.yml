@@ -44,6 +44,7 @@ jobs:
           New-Item -ItemType Directory -Force build\tesseract\tessdata | Out-Null
           Copy-Item "$src\tesseract.exe" build\tesseract\
           Copy-Item "$src\*.dll" build\tesseract\
+          if (Test-Path "$src\tessdata\configs") { Copy-Item "$src\tessdata\configs" build\tesseract\tessdata\ -Recurse }
           foreach ($l in @("eng", "hin", "guj", "mar", "osd")) {
             Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$l.traineddata" -OutFile "build\tesseract\tessdata\$l.traineddata"
           }

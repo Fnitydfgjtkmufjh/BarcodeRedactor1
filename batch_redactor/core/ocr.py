@@ -162,7 +162,8 @@ def ocr_words(image: np.ndarray, dpi: float, lang: str = "eng", target_dpi: floa
     td = _tessdata_dir(exe)
     if td:
         cmd += ["--tessdata-dir", str(td)]
-    cmd += ["-c", "preserve_interword_spaces=0", "tsv"]
+    # TSV output switched on directly (no dependency on the 'configs/tsv' file next to the models)
+    cmd += ["-c", "preserve_interword_spaces=0", "-c", "tessedit_create_tsv=1"]
     env = dict(os.environ)
     env.setdefault("OMP_THREAD_LIMIT", "2")
     try:

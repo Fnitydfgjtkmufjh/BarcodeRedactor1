@@ -56,7 +56,8 @@ def run_self_test(out_file: str | None = None) -> int:
             sc = score_form(pg, [h.polygon for h in res.hits])
             miss = {k: v for k, v in sc["sensitive"].items() if v < 0.95 and k != "logo"}
             leak = {k: v for k, v in sc["protected"].items() if v > 0.02}
-            check(f"consent form ({layout}): participant data redacted", not miss, f"missed={miss}")
+            check(f"consent form ({layout}): participant data redacted", not miss,
+                  f"missed={miss} flags={res.flags[:3]} words_ok={res.ocr_used}")
             check(f"consent form ({layout}): investigator name/signature kept", not leak, f"touched={leak}")
 
         with tempfile.TemporaryDirectory() as td:
