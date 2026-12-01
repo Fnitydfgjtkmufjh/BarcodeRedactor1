@@ -11,6 +11,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 ROOT = Path(SPECPATH).resolve().parent
 ONEDIR = os.environ.get("BR_ONEDIR") == "1"
 TESS = Path(os.environ.get("BR_TESSERACT_DIR", ROOT / "build" / "tesseract"))
+if not TESS.is_absolute():  # relative to the project root, not to this spec file
+    TESS = (ROOT / TESS).resolve()
 if not (TESS / "tesseract.exe").exists():
     raise SystemExit(f"Tesseract not found in {TESS} - set BR_TESSERACT_DIR")
 
