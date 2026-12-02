@@ -1,4 +1,7 @@
-# Barcode Redactor & Batch Redactor
+# Barcode Redactor, Area Redactor & Batch Redactor
+
+> **Area Redactor** – draw boxes once and black them out on every page and file, fast and permanently.
+> See [AREA_REDACTOR.md](AREA_REDACTOR.md).
 
 > **New: Batch Redactor** – redact *what you choose* per batch (text after labels, names, numbers,
 > patient signatures/initials while keeping the investigator's, barcodes, logos, stamps) with saved

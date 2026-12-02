@@ -100,6 +100,10 @@ def test_full_workflow(app, tmp_path):
 
 
 def test_batch_window_workflow(app, tmp_path, monkeypatch):
+    from batch_redactor.core.ocr import find_tesseract
+
+    if find_tesseract() is None:
+        pytest.skip("Tesseract OCR not installed")
     monkeypatch.setenv("BATCHREDACTOR_PROFILES", str(tmp_path / "profiles"))
     QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path / "cfg2"))
     import io
@@ -148,4 +152,54 @@ def test_batch_window_workflow(app, tmp_path, monkeypatch):
         d.show()
         app.processEvents()
         d.close()
+    win.close()
+
+
+def test_area_window_workflow(app, tmp_path):
+    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path / "cfg3"))
+    import pypdfium2 as pdfium
+
+    from area_redactor.gui.main_window import AreaWindow
+
+    src = tmp_path / "in"
+    src.mkdir()
+    make_scanned_pdf(src / "a.pdf", specs=({"bw": True}, {}))
+    make_scanned_pdf(src / "b.pdf", specs=({},))
+    win = AreaWindow()
+    win._quiet = True
+    win.show()
+    win.ed_out.setText(str(tmp_path / "out"))
+    win.add_paths([str(src)])
+    app.processEvents()
+    assert [it.path.name for it in win.items] == ["a.pdf", "b.pdf"] and win.items[0].pages == 2
+    for _ in range(10):
+        app.processEvents()
+    v = win.view
+    v.set_zoom(0.5)
+    assert win.btn_draw.isChecked() and v.draw_mode
+    vp = v.viewport()
+    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(60, 40))
+    QTest.mouseMove(vp, QPoint(200, 110))
+    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 110))
+    app.processEvents()
+    assert len(win.boxes) == 1 and win.boxes[0].scope == "all"
+    # a page-only box on page 2
+    win.next_page()
+    win.cmb_scope.setCurrentIndex(2)
+    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(60, 200))
+    QTest.mouseMove(vp, QPoint(150, 260))
+    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(150, 260))
+    app.processEvents()
+    assert len(win.boxes) == 2 and win.boxes[1].scope == "page" and win.boxes[1].page == 1
+    win.prev_page()
+    assert len(win._shown) == 1  # the page-only box is not shown on page 1
+    win.save()
+    t = time.time()
+    while (win.runner.busy) and time.time() - t < 120:
+        app.processEvents()
+        time.sleep(0.02)
+    for _ in range(20):
+        app.processEvents()
+    assert (tmp_path / "out" / "a_redacted.pdf").exists() and (tmp_path / "out" / "b_redacted.pdf").exists()
+    assert len(pdfium.PdfDocument(str(tmp_path / "out" / "a_redacted.pdf"))) == 2
     win.close()

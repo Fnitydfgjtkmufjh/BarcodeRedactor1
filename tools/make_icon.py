@@ -40,6 +40,23 @@ def draw_batch(size: int = 256) -> Image.Image:
     return im
 
 
+def draw_area(size: int = 256) -> Image.Image:
+    """Area Redactor: a page with a dashed selection box filled black."""
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    s = size / 256
+    d.rounded_rectangle([8 * s, 8 * s, 248 * s, 248 * s], radius=48 * s, fill=(220, 38, 38, 255))
+    d.rounded_rectangle([58 * s, 36 * s, 198 * s, 220 * s], radius=12 * s, fill=(255, 255, 255, 255))
+    for i in range(6):
+        y = (62 + i * 24) * s
+        d.rectangle([76 * s, y, (76 + (90 if i % 2 else 104)) * s, y + 7 * s], fill=(150, 150, 160, 255))
+    d.rectangle([92 * s, 104 * s, 214 * s, 156 * s], fill=(17, 24, 39, 255))
+    for x in range(84, 222, 14):  # dashed selection outline
+        d.rectangle([x * s, 96 * s, (x + 7) * s, 99 * s], fill=(17, 24, 39, 255))
+        d.rectangle([x * s, 161 * s, (x + 7) * s, 164 * s], fill=(17, 24, 39, 255))
+    return im
+
+
 if __name__ == "__main__":
     sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -51,4 +68,9 @@ if __name__ == "__main__":
     b = draw_batch(256)
     b.save(bout / "icon.png")
     b.save(bout / "icon.ico", sizes=sizes)
-    print("icons written to", OUT, "and", bout)
+    aout = OUT.parent.parent / "area_redactor" / "resources"
+    aout.mkdir(parents=True, exist_ok=True)
+    a = draw_area(256)
+    a.save(aout / "icon.png")
+    a.save(aout / "icon.ico", sizes=sizes)
+    print("icons written to", OUT, bout, aout)
