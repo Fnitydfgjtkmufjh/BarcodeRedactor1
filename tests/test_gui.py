@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -178,18 +178,29 @@ def test_area_window_workflow(app, tmp_path):
     v.set_zoom(0.5)
     assert win.btn_draw.isChecked() and v.draw_mode
     vp = v.viewport()
-    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(60, 40))
-    QTest.mouseMove(vp, QPoint(200, 110))
-    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 110))
+    sr = v.sceneRect()
+
+    def at(fx, fy):  # viewport point for a fraction of the page (the page may be centred in the view)
+        return v.mapFromScene(QPointF(sr.width() * fx, sr.height() * fy))
+
+    def drag(a, b):
+        QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, a)
+        QTest.mouseMove(vp, b)
+        QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b)
+        app.processEvents()
+
+    v.centerOn(sr.width() * 0.5, sr.height() * 0.2)
     app.processEvents()
+    drag(at(0.65, 0.08), at(0.95, 0.15))
     assert len(win.boxes) == 1 and win.boxes[0].scope == "all"
+    assert abs(win.boxes[0].box.x - 0.65) < 0.02
     # a page-only box on page 2
     win.next_page()
     win.cmb_scope.setCurrentIndex(2)
-    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(60, 200))
-    QTest.mouseMove(vp, QPoint(150, 260))
-    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(150, 260))
+    sr = v.sceneRect()
+    v.centerOn(sr.width() * 0.5, sr.height() * 0.2)
     app.processEvents()
+    drag(at(0.10, 0.20), at(0.30, 0.25))
     assert len(win.boxes) == 2 and win.boxes[1].scope == "page" and win.boxes[1].page == 1
     win.prev_page()
     assert len(win._shown) == 1  # the page-only box is not shown on page 1
