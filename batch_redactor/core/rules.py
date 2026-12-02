@@ -97,6 +97,24 @@ def _sim(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+def _bigrams(s: str) -> frozenset:
+    return frozenset(s[i:i + 2] for i in range(len(s) - 1))
+
+
+def _sim_min(a: str, b: str, thr: float) -> float:
+    """Similarity, or 0 as soon as cheap upper bounds show it cannot reach ``thr``."""
+    la, lb = len(a), len(b)
+    if not la or not lb or 2.0 * min(la, lb) / (la + lb) < thr:
+        return 0.0
+    ba, bb = _bigrams(a), _bigrams(b)
+    if ba and bb and 2.0 * len(ba & bb) / (len(ba) + len(bb)) < thr - 0.45:
+        return 0.0  # hardly any letter pairs in common: cannot be a near-match
+    sm = SequenceMatcher(None, a, b, autojunk=False)
+    if sm.real_quick_ratio() < thr or sm.quick_ratio() < thr:
+        return 0.0
+    return sm.ratio()
+
+
 @dataclass
 class LabelMatch:
     line: list[Word]
@@ -114,7 +132,7 @@ class LabelMatch:
 
 
 def find_phrase(lines: list[list[Word]], phrase: str, fuzzy: bool = True, drop_stop: bool = True,
-                min_ratio: float = 0.84) -> list[LabelMatch]:
+                min_ratio: float = 0.84, line_toks: list[list[str]] | None = None) -> list[LabelMatch]:
     target = phrase_tokens(phrase, drop_stop)
     if not target:
         return []
@@ -122,8 +140,8 @@ def find_phrase(lines: list[list[Word]], phrase: str, fuzzy: bool = True, drop_s
     n = len(target)
     exact_only = len(tgt.replace(" ", "")) <= 4 or not fuzzy
     found: list[LabelMatch] = []
-    for line in lines:
-        toks = [_tok(w.text) for w in line]
+    for li, line in enumerate(lines):
+        toks = line_toks[li] if line_toks is not None else [_tok(w.text) for w in line]
         idx = [i for i, t in enumerate(toks) if t and (not drop_stop or t not in STOP)]
         best_for_start: list[LabelMatch] = []
         for si in range(len(idx)):
@@ -135,7 +153,7 @@ def find_phrase(lines: list[list[Word]], phrase: str, fuzzy: bool = True, drop_s
                 if k == n - 1 and n < 3:
                     j = idx[si:si + k]
                     glued = "".join(toks[i] for i in j)
-                    if _sim(glued, tgt.replace(" ", "")) >= 0.92 and not exact_only:
+                    if not exact_only and _sim_min(glued, tgt.replace(" ", ""), 0.92) >= 0.92:
                         best_for_start.append(LabelMatch(line, j[0], j[-1] + 1, 0.9))
                     continue
                 ids = idx[si:si + k]
@@ -147,7 +165,7 @@ def find_phrase(lines: list[list[Word]], phrase: str, fuzzy: bool = True, drop_s
                 if exact_only:
                     score = 1.0 if cand == tgt else 0.0
                 else:
-                    score = max(_sim(cand, tgt), 1.0 if sorted(win) == sorted(target) else 0.0)
+                    score = 1.0 if sorted(win) == sorted(target) else _sim_min(cand, tgt, min_ratio)
                     # the label's last word must really be there ('participant bncan' is not 'participant name')
                     if score < 1.0 and _sim(win[-1], target[-1]) < 0.75 and _sim(win[0], target[0]) < 0.75:
                         score = 0.0
@@ -234,7 +252,16 @@ class PageContext:
         self.ppmm = dpi / 25.4
         self.words = _split_glued(words or [])
         self.lines = group_lines(self.words)
+        self.line_toks = [[_tok(w.text) for w in line] for line in self.lines]
+        self._phrase_cache: dict[tuple, list] = {}
         self._ink = None
+
+    def find(self, phrase: str, fuzzy: bool = True, drop_stop: bool = True, min_ratio: float = 0.84):
+        """find_phrase with per-page caching (the same labels are searched by several rules)."""
+        key = (phrase, fuzzy, drop_stop, min_ratio)
+        if key not in self._phrase_cache:
+            self._phrase_cache[key] = find_phrase(self.lines, phrase, fuzzy, drop_stop, min_ratio, self.line_toks)
+        return self._phrase_cache[key]
 
     # ---- ink analysis (lazy)
     def _build_ink(self):
@@ -440,7 +467,7 @@ class RuleEngine:
         for r in self.profile.rules:
             if r.enabled and r.type in ("label_value", "signature"):
                 for lab in r.labels:
-                    boxes += [m.box for m in find_phrase(ctx.lines, lab)]
+                    boxes += [m.box for m in ctx.find(lab)]
         return boxes
 
     # ------------------------------------------------------------------ label → value
@@ -449,7 +476,7 @@ class RuleEngine:
         seen: list[Box] = []
         matches: list[LabelMatch] = []
         for lab in rule.labels:
-            matches += find_phrase(ctx.lines, lab)
+            matches += ctx.find(lab)
         # prefer longer/better labels when several overlap ("Patient name" over "Name")
         matches.sort(key=lambda m: (-(m.i1 - m.i0), -m.score))
         used: list[LabelMatch] = []
@@ -567,7 +594,7 @@ class RuleEngine:
         p = ctx.ppmm
         accepted: list[LabelMatch] = []
         for lab in rule.labels:
-            for m in find_phrase(ctx.lines, lab):
+            for m in ctx.find(lab):
                 if any(a.line is m.line and not (m.i1 <= a.i0 or m.i0 >= a.i1) for a in accepted):
                     continue
                 if _excluded(m, rule.exclude, p):
@@ -651,7 +678,7 @@ class RuleEngine:
     def _rule_words(self, rule: Rule, ctx: PageContext, res: PageAnalysis, *_):
         p = ctx.ppmm
         for term in rule.terms:
-            for m in find_phrase(ctx.lines, term, fuzzy=rule.fuzzy, drop_stop=False, min_ratio=0.86):
+            for m in ctx.find(term, fuzzy=rule.fuzzy, drop_stop=False, min_ratio=0.86):
                 res.hits.append(Hit(m.box.pad(rule.padding_mm * p).poly(), rule.title, 1.0 if m.score >= 0.95 else 0.75))
 
     def _rule_pattern(self, rule: Rule, ctx: PageContext, res: PageAnalysis, *_):
@@ -684,9 +711,13 @@ class RuleEngine:
         if det is None:
             det = BarcodeDetector(DetectorConfig(detect_2d=rule.include_2d, include_hri_text=True))
             self._barcode[rule.include_2d] = det
-        r = det.detect(ctx.gray, ctx.dpi)
+        img, f = ctx.gray, 1.0
+        if ctx.dpi > 210:  # the detector analyses at <=200 dpi anyway: hand it a smaller page (faster)
+            f = 200.0 / ctx.dpi
+            img = cv2.resize(ctx.gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        r = det.detect(img, ctx.dpi * f)
         for c in r.candidates:
-            res.hits.append(Hit(c.polygon, rule.title, c.confidence, "barcode"))
+            res.hits.append(Hit((c.polygon / f).astype(np.float32), rule.title, c.confidence, "barcode"))
         if r.near_misses:
             res.flags.append(f"{r.near_misses} barcode-like area(s) not redacted")
 

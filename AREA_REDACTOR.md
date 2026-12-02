@@ -16,6 +16,11 @@ Black out the areas **you** mark – once – on every page of every file. Fast,
    drag an edge to resize, **Delete** removes it. Flip through pages/files to check.
 5. **Save Redacted Files** → `name_redacted.pdf` in the folder you chose. Originals are never changed.
 
+## Jump to a page
+
+Type a page number in the **Page [ n ] of N** box and press **Enter** (or press **Ctrl+G**).
+Page Up / Page Down also move between pages.
+
 ## Why it is fast
 
 * Scanned pages are edited **in place**: only the pixels inside your boxes are changed in the scan

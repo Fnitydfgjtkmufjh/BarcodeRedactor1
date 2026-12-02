@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 env:
-  RELEASE_TAG: v1.3.0  # used when a commit message contains [release]
+  RELEASE_TAG: v1.4.0  # used when a commit message contains [release]
 
 jobs:
   build:
@@ -32,6 +32,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Install Tesseract OCR (bundled into Batch Redactor)
+        shell: pwsh
+        run: |
+          choco install tesseract -y --no-progress
+          $src = "C:\Program Files\Tesseract-OCR"
+          if (-not (Test-Path "$src\tesseract.exe")) { throw "Tesseract install failed" }
+          echo $src | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force build\tesseract\tessdata | Out-Null
+          Copy-Item "$src\tesseract.exe" build\tesseract\
+          Copy-Item "$src\*.dll" build\tesseract\
+          if (Test-Path "$src\tessdata\configs") { Copy-Item "$src\tessdata\configs" build\tesseract\tessdata\ -Recurse }
+          foreach ($l in @("eng", "hin", "guj", "mar", "osd")) {
+            Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$l.traineddata" -OutFile "build\tesseract\tessdata\$l.traineddata"
+          }
+          & build\tesseract\tesseract.exe --tessdata-dir build\tesseract\tessdata --list-langs
 
       - name: Generate icons
         run: python tools/make_icon.py
@@ -61,11 +77,23 @@ jobs:
           $env:BR_ONEDIR = "1"
           pyinstaller --noconfirm --clean --workpath build/ar2 packaging/AreaRedactor.spec
 
+      - name: Build Batch Redactor (single file + portable folder)
+        shell: pwsh
+        env:
+          BR_TESSERACT_DIR: build/tesseract
+        run: |
+          pyinstaller --noconfirm --clean --workpath build/br1 packaging/BatchRedactor.spec
+          $env:BR_ONEDIR = "1"
+          pyinstaller --noconfirm --clean --workpath build/br2 packaging/BatchRedactor.spec
+
       - name: Self-test the executables (bundled native libraries and OCR load)
         shell: pwsh
         run: |
+          # hide the installed Tesseract so Batch Redactor's self-test proves it uses its bundled copy
+          Rename-Item "C:\Program Files\Tesseract-OCR" "Tesseract-OCR-hidden"
           $exes = @("dist\BarcodeRedactor.exe", "dist\BarcodeRedactor_portable\BarcodeRedactor.exe",
-                    "dist\AreaRedactor.exe", "dist\AreaRedactor_portable\AreaRedactor.exe")
+                    "dist\AreaRedactor.exe", "dist\AreaRedactor_portable\AreaRedactor.exe",
+                    "dist\BatchRedactor.exe", "dist\BatchRedactor_portable\BatchRedactor.exe")
           foreach ($exe in $exes) {
             $out = "$exe.selftest.txt"
             $p = Start-Process -FilePath $exe -ArgumentList "--self-test","--out",$out -Wait -PassThru
@@ -76,11 +104,12 @@ jobs:
       - name: Package artifacts
         shell: pwsh
         run: |
-          foreach ($n in @("BarcodeRedactor", "AreaRedactor")) {
+          foreach ($n in @("BarcodeRedactor", "AreaRedactor", "BatchRedactor")) {
             Copy-Item README.md, THIRD_PARTY_LICENSES.md, LICENSE "dist\${n}_portable\"
             Compress-Archive -Path "dist\${n}_portable\*" -DestinationPath "dist\${n}_portable.zip"
           }
           Copy-Item AREA_REDACTOR.md "dist\AreaRedactor_portable\"
+          Copy-Item BATCH_REDACTOR.md "dist\BatchRedactor_portable\"
           Get-ChildItem dist | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v4
@@ -89,6 +118,7 @@ jobs:
           path: |
             dist/BarcodeRedactor.exe
             dist/AreaRedactor.exe
+            dist/BatchRedactor.exe
             dist/*.selftest.txt
             THIRD_PARTY_LICENSES.md
             evaluation_ci.md
@@ -99,6 +129,7 @@ jobs:
           path: |
             dist/BarcodeRedactor_portable.zip
             dist/AreaRedactor_portable.zip
+            dist/BatchRedactor_portable.zip
 
       - name: Publish release (version tags, or a commit message containing [release])
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
@@ -110,10 +141,15 @@ jobs:
           body: |
             **AreaRedactor.exe** – draw boxes once; apply each to every page, page N, or the last page of ALL files in the batch. Fast: scanned pages
             are edited in place (about 30–50 ms per page), quality and file size stay the same.
+            **BatchRedactor.exe** – profile-based redaction (labels, names, numbers, patient signatures,
+            barcodes, logos). Faster: pages are read in parallel and saving edits scans in place.
             **BarcodeRedactor.exe** – automatic barcode removal.
+            All apps: type a page number (or Ctrl+G) to jump to any page.
             Download and double-click – nothing to install. The *_portable.zip versions start faster.
             Built and self-tested automatically on Windows by GitHub Actions.
           files: |
+            dist/BatchRedactor.exe
+            dist/BatchRedactor_portable.zip
             dist/AreaRedactor.exe
             dist/AreaRedactor_portable.zip
             dist/BarcodeRedactor.exe

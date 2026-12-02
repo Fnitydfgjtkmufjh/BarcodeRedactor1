@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from barcode_redactor.core.documents import open_document
 from barcode_redactor.core.models import Region
+from barcode_redactor.gui.page_jump import PageJump
 from barcode_redactor.gui.page_view import PageView, RegionItem, numpy_to_qimage
 from barcode_redactor.gui.theme import apply_theme, system_prefers_dark
 from barcode_redactor.gui.workers import TaskRunner
@@ -165,11 +166,10 @@ class AreaWindow(QMainWindow):
         ml.setContentsMargins(4, 4, 4, 4)
         r1 = QHBoxLayout()
         self.btn_prev = self._tool("Previous", "SP_ArrowLeft", self.prev_page)
-        self.lbl_page = QLabel("No document")
-        self.lbl_page.setMinimumWidth(110)
-        self.lbl_page.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.page_jump = PageJump()
+        self.page_jump.jump.connect(self.go_to_page)
         self.btn_next = self._tool("Next", "SP_ArrowRight", self.next_page)
-        for wdg in (self.btn_prev, self.lbl_page, self.btn_next):
+        for wdg in (self.btn_prev, self.page_jump, self.btn_next):
             r1.addWidget(wdg)
         r1.addStretch(1)
         r1.addWidget(self._tool("−", None, lambda: self.view.zoom_by(1 / 1.25)))
@@ -266,6 +266,10 @@ class AreaWindow(QMainWindow):
             a.setShortcut(QKeySequence(key))
             a.triggered.connect(fn)
             self.addAction(a)
+        a = QAction(self)
+        a.setShortcut(QKeySequence("Ctrl+G"))
+        a.triggered.connect(lambda: self.page_jump.focus())
+        self.addAction(a)
 
         s = self.settings
         self.cmb_color.setCurrentIndex(1 if s.value("color", "black") == "white" else 0)
@@ -357,7 +361,7 @@ class AreaWindow(QMainWindow):
         self._img_ok = False
         if it is None or it.error:
             self.view.set_page(None)
-            self.lbl_page.setText("No document" if it is None else "Cannot open")
+            self.page_jump.set_message("No document" if it is None else "Cannot open")
             self._refresh()
             return
         try:
@@ -368,7 +372,7 @@ class AreaWindow(QMainWindow):
             img = self._doc.render(self.page, PREVIEW_DPI).image
         except Exception as ex:
             self.view.set_page(None)
-            self.lbl_page.setText("Cannot display")
+            self.page_jump.set_message("Cannot display")
             self._status(f"Cannot display: {ex}")
             return
         regs = []
@@ -392,8 +396,15 @@ class AreaWindow(QMainWindow):
         self._update_scope_labels()
         if fit or first:
             QTimer.singleShot(0, self.view.fit)
-        self.lbl_page.setText(f"Page {self.page + 1} of {it.pages}")
+        self.page_jump.set_state(self.page, it.pages)
         self._refresh()
+
+    def go_to_page(self, index: int):
+        it = self._item()
+        if it is None or not (0 <= index < it.pages) or index == self.page:
+            return
+        self.page = index
+        self._show()
 
     def prev_page(self):
         if self._item() and self.page > 0:

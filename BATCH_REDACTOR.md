@@ -44,6 +44,19 @@ Duplicate an example and adjust it rather than editing it directly. Profiles are
 Make one profile per batch type – e.g. “ICF – participant only”, “Lab reports – name + barcode”,
 “Discharge summary – name, address, logo”. Select the profile before running each batch.
 
+## Speed
+
+* Pages are read in parallel – one text-recognition process per CPU core – so a 4–8-core PC
+  processes several pages at once.
+* Saving edits scanned pages in place: only the pixels inside the boxes are rewritten (about
+  30–50 ms per page); pages without boxes are copied untouched, so quality and size stay the same.
+* Tip: untick rules you don't need for a batch (e.g. *Barcodes & QR codes*) – each rule costs time.
+
+## Jump to a page
+
+Type a page number in the **Page [ n ] of N** box above the preview and press **Enter**
+(or press **Ctrl+G**). Page Up / Page Down also move between pages.
+
 ## Review safety
 
 A page is flagged **Review required** when: OCR quality is poor, a label was matched only

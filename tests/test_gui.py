@@ -55,6 +55,11 @@ def test_full_workflow(app, tmp_path):
     wait_idle(app, win)
     lab = win.entries[1]
     assert len(lab.page(0).regions) == 1
+    # jump to page 2 by typing the number, then back to page 1
+    win.page_jump.spin.setValue(2)
+    assert win.cur_page == 1 and win.page_jump.text() == "Page 2 of 2"
+    win.page_jump.spin.setValue(1)
+    assert win.cur_page == 0
     assert lab.page(1).review_required and not lab.page(1).regions  # blank page flagged
 
     # jump to the page needing review and draw a box with the mouse
@@ -173,6 +178,10 @@ def test_area_window_workflow(app, tmp_path):
     for _ in range(10):
         app.processEvents()
     assert [it.path.name for it in win.items] == ["a.pdf", "b.pdf"] and win.items[0].pages == 2
+    win.page_jump.spin.setValue(2)  # jump to page
+    assert win.page == 1 and win.page_jump.text() == "Page 2 of 2"
+    win.page_jump.spin.setValue(1)
+    assert win.page == 0
     v = win.view
     v.set_zoom(0.5)
     assert win.btn_draw.isChecked() and v.draw_mode

@@ -165,7 +165,7 @@ def ocr_words(image: np.ndarray, dpi: float, lang: str = "eng", target_dpi: floa
     # TSV output switched on directly (no dependency on the 'configs/tsv' file next to the models)
     cmd += ["-c", "preserve_interword_spaces=0", "-c", "tessedit_create_tsv=1"]
     env = dict(os.environ)
-    env.setdefault("OMP_THREAD_LIMIT", "2")
+    env.setdefault("OMP_THREAD_LIMIT", "1")  # pages run in parallel; one thread per OCR process
     try:
         r = subprocess.run(cmd, input=png.tobytes(), capture_output=True, timeout=timeout, env=env, **_no_window())
     except subprocess.TimeoutExpired as e:

@@ -65,7 +65,7 @@ class BatchWindow(MainWindow):
     def options(self) -> Options:
         dpi = [0, 200, 300, 600][self.cmb_dpi.currentIndex()]
         p = self.profile
-        return Options(redaction_color=p.redaction_color if p else "black", padding_mm=p.padding_mm if p else 1.0,
+        return Options(redaction_color=p.redaction_color if p else "black", padding_mm=0.0,
                        output_dpi=dpi, pdf_compression="lossless" if self.cmb_comp.currentIndex() == 1 else "auto")
 
     # ------------------------------------------------------------------ settings panel

@@ -17,6 +17,7 @@ from .. import __version__
 from ..core.documents import SUPPORTED_EXT, DocumentError, open_document
 from ..core.models import DocumentEntry
 from ..core.processing import Cancelled, Engine, Options, collect_files, pad_px, redact_array, write_report
+from .page_jump import PageJump
 from .page_view import PageView, numpy_to_qimage
 from .theme import apply_theme, colors, system_prefers_dark
 from .workers import TaskRunner
@@ -148,6 +149,10 @@ class MainWindow(QMainWindow):
             a.setShortcut(QKeySequence(key))
             a.triggered.connect(fn)
             self.addAction(a)
+        a = QAction(self)
+        a.setShortcut(QKeySequence("Ctrl+G"))
+        a.triggered.connect(lambda: self.page_jump.focus())
+        self.addAction(a)
 
     def _primary(self, text, icon, slot) -> QPushButton:
         b = QPushButton(self._std(icon), text)
@@ -199,14 +204,13 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(4, 4, 4, 4)
         nav = QHBoxLayout()
         self.btn_prev = self._tool("Previous", "SP_ArrowLeft", self.prev_page, tip="Previous page (Page Up)")
-        self.page_label = QLabel("No document")
-        self.page_label.setMinimumWidth(130)
-        self.page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.page_jump = PageJump()
+        self.page_jump.jump.connect(self.go_to_page)
         self.btn_next = self._tool("Next", "SP_ArrowRight", self.next_page, tip="Next page (Page Down)")
         self.btn_next_review = self._tool("Next to review", "SP_MessageBoxWarning", self.next_review,
                                           tip="Jump to the next page that needs a human check")
         nav.addWidget(self.btn_prev)
-        nav.addWidget(self.page_label)
+        nav.addWidget(self.page_jump)
         nav.addWidget(self.btn_next)
         nav.addWidget(self.btn_next_review)
         nav.addStretch(1)
@@ -555,7 +559,7 @@ class MainWindow(QMainWindow):
             self._close_preview_doc()
             self.view_orig.set_page(None)
             self.view_red.set_page(None)
-            self.page_label.setText("No document")
+            self.page_jump.set_message("No document")
             self._set_banner("", "info")
             self._update_buttons()
             return
@@ -574,7 +578,7 @@ class MainWindow(QMainWindow):
             e.error = e.error or str(ex)
             self.view_orig.set_page(None)
             self.view_red.set_page(None)
-            self.page_label.setText("Cannot display")
+            self.page_jump.set_message("Cannot display")
             self._set_banner(f"✖ This file cannot be opened: {ex}", "error")
             self._update_tree_row(self.cur_entry)
             self._update_buttons()
@@ -585,7 +589,7 @@ class MainWindow(QMainWindow):
         self._update_redacted_preview(keep_view=keep_view)
         if first or not keep_view:
             QTimer.singleShot(0, self.view_orig.fit)
-        self.page_label.setText(f"Page {self.cur_page + 1} of {e.page_count}")
+        self.page_jump.set_state(self.cur_page, e.page_count)
         self.chk_reviewed.blockSignals(True)
         self.chk_reviewed.setChecked(page.reviewed)
         self.chk_reviewed.blockSignals(False)
@@ -638,6 +642,13 @@ class MainWindow(QMainWindow):
         if abs(other.zoom - z) > 1e-6:
             other.set_zoom(z, emit=False)
         self.zoom_label.setText(f"{int(round(z * 100 * PREVIEW_DPI / 96))}%")
+
+    def go_to_page(self, index: int):
+        e = self._entry()
+        if e is None or not (0 <= index < e.page_count) or index == self.cur_page:
+            return
+        self.cur_page = index
+        self._show_page(keep_view=True)
 
     def prev_page(self):
         if self._entry() and self.cur_page > 0:
