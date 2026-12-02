@@ -226,13 +226,22 @@ def test_area_window_workflow(app, tmp_path):
         time.sleep(0.02)
     for _ in range(20):
         app.processEvents()
-    for name in ("a_redacted.pdf", "b_redacted.pdf"):
-        d = pdfium.PdfDocument(str(tmp_path / "out" / name))
+    import numpy as np
+
+    def region(doc, page, box):
+        img = np.asarray(doc[page].render(scale=0.5).to_pil().convert("L")).astype(int)
+        H, W = img.shape
+        x0, y0, x1, y1 = box
+        return img[int(y0 * H) + 2:int(y1 * H) - 2, int(x0 * W) + 2:int(x1 * W) - 2]
+
+    for name in ("a", "b"):
+        d = pdfium.PdfDocument(str(tmp_path / "out" / f"{name}_redacted.pdf"))
+        o = pdfium.PdfDocument(str(src / f"{name}.pdf"))
         assert len(d) == 2
-        for pi, (fx, fy) in enumerate(((0.8, 0.11), (0.2, 0.225))):
-            img = d[pi].render(scale=0.5).to_pil().convert("L")
-            assert img.getpixel((int(img.width * fx), int(img.height * fy))) < 30, (name, pi)
-            other = d[1 - pi].render(scale=0.5).to_pil().convert("L")
-            assert other.getpixel((int(other.width * fx), int(other.height * fy))) > 128, (name, pi)
+        for pi, box in enumerate(((0.65, 0.08, 0.95, 0.15), (0.10, 0.20, 0.30, 0.25))):
+            assert region(d, pi, box).max() < 30, (name, pi)  # redacted on its own page
+            # the other page is untouched there (identical to the original)
+            assert np.abs(region(d, 1 - pi, box) - region(o, 1 - pi, box)).mean() < 2, (name, pi)
         d.close()
+        o.close()
     win.close()
