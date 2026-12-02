@@ -11,15 +11,41 @@ from typing import Callable
 
 from .redact import SUPPORTED, Box, Cancelled, output_path, redact_file
 
-SCOPES = {"all": "All pages of all files", "file": "All pages of this file", "page": "This page only"}
+# Where a box applies. The first three are the same for every file in the batch.
+SCOPES = {
+    "all": "Every page – all files",
+    "page": "Page {n} only – all files",
+    "last": "Last page only – all files",
+    "here": "Page {n} of this file only",
+}
+
+
+def scope_label(scope: str, page: int | None) -> str:
+    n = (page or 0) + 1
+    return {"all": "All pages", "page": f"Page {n} (all files)", "last": "Last page (all files)",
+            "here": f"Page {n} (this file)", "file": "All pages (this file)"}.get(scope, scope)
 
 
 @dataclass
 class ScopedBox:
     box: Box
-    scope: str  # all | file | page
+    scope: str  # all | page | last | here  ("file" kept for compatibility: all pages of one file)
     file: Path | None = None
-    page: int | None = None
+    page: int | None = None  # 0-based page index for "page" and "here"
+
+    def applies(self, file: Path, page: int, page_count: int) -> bool:
+        s = self.scope
+        if s == "all":
+            return True
+        if s == "page":
+            return page == self.page
+        if s == "last":
+            return page == page_count - 1
+        if s == "here":
+            return file == self.file and page == self.page
+        if s == "file":
+            return file == self.file
+        return False
 
 
 @dataclass
@@ -44,9 +70,8 @@ class BatchResult:
     cancelled: bool = False
 
 
-def boxes_for(boxes: list[ScopedBox], file: Path, page: int) -> list[ScopedBox]:
-    return [b for b in boxes if b.scope == "all" or (b.scope == "file" and b.file == file)
-            or (b.scope == "page" and b.file == file and b.page == page)]
+def boxes_for(boxes: list[ScopedBox], file: Path, page: int, page_count: int) -> list[ScopedBox]:
+    return [b for b in boxes if b.applies(file, page, page_count)]
 
 
 def collect(paths) -> list[FileItem]:
@@ -70,7 +95,16 @@ def save_batch(items: list[FileItem], boxes: list[ScopedBox], out_dir: Path, col
     res = BatchResult()
     todo = []
     for it in items:
-        has_any = any(b.scope == "all" for b in boxes) or any(b.file == it.path for b in boxes)
+        if not it.pages:  # e.g. command line: count pages so page-specific boxes are judged correctly
+            try:
+                from barcode_redactor.core.documents import open_document
+
+                with open_document(it.path) as d:
+                    it.pages = d.page_count
+            except Exception:
+                it.pages = 0
+        n = max(1, it.pages)
+        has_any = any(b.applies(it.path, i, n) for b in boxes for i in range(n))
         if not has_any:
             res.skipped.append(it.path.name)
             it.status = "No boxes – skipped"
@@ -82,7 +116,7 @@ def save_batch(items: list[FileItem], boxes: list[ScopedBox], out_dir: Path, col
 
     def one(it: FileItem):
         def per_page(i, n):
-            return [b.box for b in boxes_for(boxes, it.path, i)]
+            return [b.box for b in boxes_for(boxes, it.path, i, n)]
 
         def tick(i, n):
             with lock:

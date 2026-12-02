@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl, Slot
-from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QIcon, QKeySequence, QPen
+from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
                                QSizePolicy, QSplitter, QStyle, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
@@ -17,16 +17,17 @@ from barcode_redactor.gui.theme import apply_theme, system_prefers_dark
 from barcode_redactor.gui.workers import TaskRunner
 
 from .. import __version__
-from ..core.batch import SCOPES, ScopedBox, boxes_for, collect, save_batch
+from ..core.batch import SCOPES, ScopedBox, boxes_for, collect, save_batch, scope_label
 from ..core.redact import SUPPORTED, Box
 
 PREVIEW_DPI = 110
 RESOURCES = Path(__file__).resolve().parent.parent / "resources"
-SCOPE_COLORS = {"all": QColor("#dc2626"), "file": QColor("#2563eb"), "page": QColor("#9333ea")}
+SCOPE_COLORS = {"all": QColor("#dc2626"), "page": QColor("#ea580c"), "last": QColor("#0d9488"),
+                "here": QColor("#9333ea"), "file": QColor("#2563eb")}
 
 
 class ScopeRegionItem(RegionItem):
-    """Box coloured by where it applies (all files / this file / this page)."""
+    """Box coloured and labelled by where it applies."""
 
     def restyle(self):
         col = SCOPE_COLORS.get(self.region.fmt, QColor("#dc2626"))
@@ -36,6 +37,29 @@ class ScopeRegionItem(RegionItem):
         fill = QColor(col)
         fill.setAlpha(110)
         self.setBrush(QBrush(fill))
+
+    def paint(self, painter, option, widget=None):
+        super().paint(painter, option, widget)
+        label = self.region.method or ""
+        if not label:
+            return
+        painter.save()
+        scale = max(self.view.transform().m11(), 1e-6)
+        painter.scale(1 / scale, 1 / scale)  # constant on-screen text size
+        r = self.rect()
+        x, y = r.left() * scale + 3, r.top() * scale + 3
+        f = QFont()
+        f.setPointSizeF(8.5)
+        f.setBold(True)
+        painter.setFont(f)
+        fm = painter.fontMetrics()
+        w, h = fm.horizontalAdvance(label) + 8, fm.height() + 2
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(SCOPE_COLORS.get(self.region.fmt, QColor("#dc2626")))
+        painter.drawRect(int(x), int(y), w, h)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(int(x) + 4, int(y) + fm.ascent() + 1, label)
+        painter.restore()
 
 
 class AreaPageView(PageView):
@@ -168,22 +192,30 @@ class AreaWindow(QMainWindow):
         for wdg in (self.btn_draw, self.btn_move, self.btn_del, self.btn_clear_page):
             r2.addWidget(wdg)
         r2.addStretch(1)
-        r2.addWidget(QLabel("New boxes apply to:"))
+        r2.addWidget(QLabel("Box applies to:"))
         self.cmb_scope = QComboBox()
+        self.cmb_scope.setMinimumWidth(230)
         for k, v in SCOPES.items():
-            self.cmb_scope.addItem(v, k)
+            self.cmb_scope.addItem(v.format(n=1), k)
+        self.cmb_scope.setToolTip("Used for new boxes. If a box is selected, changing this changes that box.\n"
+                                  "'All files' options are the same for every file in the batch.")
         self.cmb_scope.currentIndexChanged.connect(self._on_scope)
         r2.addWidget(self.cmb_scope)
         ml.addLayout(r2)
 
         self.view = AreaPageView("Add files, then drag on the page to mark the areas to black out.")
         self.view.new_scope = "all"
+        self._select_after: list[ScopedBox] = []
         self.view.regionsEdited.connect(self._on_edited)
+        self.view.scene().selectionChanged.connect(self._on_selection)
         self.view.zoomChanged.connect(lambda z: self.lbl_zoom.setText(f"{int(round(z * 100 * PREVIEW_DPI / 96))}%"))
         ml.addWidget(self.view, 1)
-        legend = QLabel("<span style='color:#dc2626'>■</span> all pages of all files &nbsp; "
-                        "<span style='color:#2563eb'>■</span> all pages of this file &nbsp; "
-                        "<span style='color:#9333ea'>■</span> this page only")
+        legend = QLabel("<span style='color:#dc2626'>■</span> every page, all files &nbsp; "
+                        "<span style='color:#ea580c'>■</span> one page number, all files &nbsp; "
+                        "<span style='color:#0d9488'>■</span> last page, all files &nbsp; "
+                        "<span style='color:#9333ea'>■</span> one page of one file &nbsp;·&nbsp; "
+                        "a newly drawn box stays selected – change “Box applies to” to change it")
+        legend.setWordWrap(True)
         legend.setProperty("muted", True)
         ml.addWidget(legend)
 
@@ -340,16 +372,24 @@ class AreaWindow(QMainWindow):
             self._status(f"Cannot display: {ex}")
             return
         regs = []
-        for b in boxes_for(self.boxes, it.path, self.page):
-            r = Region(b.box.x, b.box.y, b.box.w, b.box.h, method="box")
+        for b in boxes_for(self.boxes, it.path, self.page, it.pages):
+            r = Region(b.box.x, b.box.y, b.box.w, b.box.h, method=scope_label(b.scope, b.page))
             r.fmt = b.scope
             self._shown[id(r)] = b
             regs.append(r)
         first = not self.view._has_page
+        self.view.scene().blockSignals(True)
         self.view.set_page(numpy_to_qimage(img), regs, keep_view=not (fit or first))
         self.view.set_editable(True)
         self.view.set_draw_mode(self.btn_draw.isChecked())
         self._img_ok = True
+        sel, self._select_after = self._select_after, []
+        for item in self.view.scene().items():
+            reg = getattr(item, "region", None)
+            if reg is not None and self._shown.get(id(reg)) in sel:
+                item.setSelected(True)
+        self.view.scene().blockSignals(False)
+        self._update_scope_labels()
         if fit or first:
             QTimer.singleShot(0, self.view.fit)
         self.lbl_page.setText(f"Page {self.page + 1} of {it.pages}")
@@ -376,8 +416,49 @@ class AreaWindow(QMainWindow):
         self.btn_move.blockSignals(False)
         self.view.set_draw_mode(on)
 
+    def _update_scope_labels(self):
+        for i in range(self.cmb_scope.count()):
+            key = self.cmb_scope.itemData(i)
+            if key in SCOPES:
+                self.cmb_scope.setItemText(i, SCOPES[key].format(n=self.page + 1))
+
+    def _selected_boxes(self) -> list[ScopedBox]:
+        out = []
+        for item in self.view.scene().selectedItems():
+            reg = getattr(item, "region", None)
+            b = self._shown.get(id(reg)) if reg is not None else None
+            if b is not None:
+                out.append(b)
+        return out
+
+    def _on_selection(self):
+        sel = self._selected_boxes()
+        if not sel:
+            return
+        i = self.cmb_scope.findData(sel[0].scope)
+        if i >= 0:
+            self.cmb_scope.blockSignals(True)
+            self.cmb_scope.setCurrentIndex(i)
+            self.cmb_scope.blockSignals(False)
+            self.view.new_scope = sel[0].scope
+
+    def _assign_scope(self, b: ScopedBox, scope: str, it) -> None:
+        b.scope = scope
+        b.file = it.path if scope in ("here", "file") else None
+        b.page = self.page if scope in ("page", "here") else None
+
     def _on_scope(self, *_):
-        self.view.new_scope = self.cmb_scope.currentData()
+        scope = self.cmb_scope.currentData()
+        self.view.new_scope = scope
+        it = self._item()
+        sel = self._selected_boxes()
+        if it is None or not sel:
+            return
+        for b in sel:  # change the selected box(es) too
+            self._assign_scope(b, scope, it)
+        self._select_after = sel
+        self._show()
+        self._status(f"{len(sel)} box(es) now apply to: {self.cmb_scope.currentText()}")
 
     def _on_edited(self):
         it = self._item()
@@ -388,16 +469,22 @@ class AreaWindow(QMainWindow):
         for rid, b in list(self._shown.items()):  # removed boxes
             if rid not in cur_ids and b in self.boxes:
                 self.boxes.remove(b)
+        new = []
         for r in current:
             b = self._shown.get(id(r))
             nb = Box(max(0.0, r.x), max(0.0, r.y), min(1.0, r.w), min(1.0, r.h))
-            if b is None:  # newly drawn
-                scope = r.fmt or self.cmb_scope.currentData()
-                b = ScopedBox(nb, scope, None if scope == "all" else it.path, self.page if scope == "page" else None)
+            if b is None:  # newly drawn: uses the current "Box applies to" choice
+                b = ScopedBox(nb, "all")
+                self._assign_scope(b, self.cmb_scope.currentData(), it)
                 self.boxes.append(b)
+                new.append(b)
             else:  # moved / resized
                 b.box = nb
+        self._select_after = new or self._selected_boxes()
         self._show()
+        if new:
+            self._status(f"Box added – applies to: {self.cmb_scope.currentText()}. "
+                         "Change “Box applies to” now to change it.")
 
     def _delete_selected(self):
         if not self.view.delete_selected():
@@ -408,7 +495,7 @@ class AreaWindow(QMainWindow):
         if it is None:
             return
         shown = list(self._shown.values())
-        if any(b.scope != "page" for b in shown):
+        if any(b.scope != "here" for b in shown):
             r = QMessageBox.question(self, "Clear boxes", "Some boxes on this page also apply to other pages or "
                                      "files. Remove them everywhere?")
             if r != QMessageBox.StandardButton.Yes:

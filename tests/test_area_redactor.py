@@ -148,21 +148,40 @@ def test_images(tmp_path):
             assert out.stat().st_size <= (tmp_path / f).stat().st_size * 1.05
 
 
-def test_scopes_and_batch(docs, tmp_path):
+def test_scopes_are_batch_wide(docs, tmp_path):
     items = collect([docs])
-    gray = docs / "scan_gray.pdf"
+    gray, bw = docs / "scan_gray.pdf", docs / "scan_bw.pdf"  # 2 and 3 pages
     boxes = [ScopedBox(Box(0.1, 0.1, 0.1, 0.1), "all"),
-             ScopedBox(Box(0.5, 0.5, 0.1, 0.1), "file", gray),
-             ScopedBox(Box(0.3, 0.8, 0.1, 0.1), "page", gray, 1)]
+             ScopedBox(Box(0.5, 0.5, 0.1, 0.1), "page", None, 1),  # page 2 of EVERY file
+             ScopedBox(Box(0.3, 0.8, 0.1, 0.1), "last"),  # last page of every file
+             ScopedBox(Box(0.7, 0.3, 0.1, 0.1), "here", gray, 0)]  # page 1 of one file only
     res = save_batch(items, boxes, tmp_path / "out")
     assert res.saved == len(items) and not res.failed
-    o = tmp_path / "out" / "scan_gray_redacted.pdf"
-    p0, p1 = render(o, 0), render(o, 1)
-    H, W = p0.shape
-    assert p0[int(.55 * H), int(.55 * W)] < 30 and p1[int(.55 * H), int(.55 * W)] < 30  # file-wide box
-    assert p0[int(.85 * H), int(.35 * W)] > 200 and p1[int(.85 * H), int(.35 * W)] < 30  # page-only box
-    other = render(tmp_path / "out" / "scan_bw_redacted.pdf", 0)
-    assert other[int(.15 * H), int(.15 * W)] < 30 and other[int(.55 * H), int(.55 * W)] > 128
+
+    def px(path, page, fx, fy):
+        a = render(path, page)
+        H, W = a.shape
+        return a[int(fy * H), int(fx * W)]
+
+    g = tmp_path / "out" / "scan_gray_redacted.pdf"
+    b = tmp_path / "out" / "scan_bw_redacted.pdf"
+    for f, n in ((g, 2), (b, 3)):
+        for p in range(n):
+            assert px(f, p, 0.15, 0.15) < 30  # every page, every file
+            assert (px(f, p, 0.55, 0.55) < 30) == (p == 1)  # page 2 only - in both files
+            assert (px(f, p, 0.35, 0.85) < 30) == (p == n - 1)  # last page only - in both files
+    assert px(g, 0, 0.75, 0.35) < 30 and px(g, 1, 0.75, 0.35) > 128  # one page of one file
+    assert px(b, 0, 0.75, 0.35) > 128
+
+
+def test_page_scope_skips_files_without_that_page(docs, tmp_path):
+    one = tmp_path / "one"
+    one.mkdir()
+    import shutil
+
+    shutil.copy(docs / "scan_ocr.pdf", one / "single.pdf")  # 1 page
+    res = save_batch(collect([one]), [ScopedBox(Box(0.1, 0.1, 0.1, 0.1), "page", None, 2)], tmp_path / "o")
+    assert res.saved == 0 and res.skipped == ["single.pdf"]
 
 
 def test_speed_200_pages(tmp_path):

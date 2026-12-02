@@ -4,14 +4,16 @@ Black out the areas **you** mark – once – on every page of every file. Fast,
 
 1. Double-click **AreaRedactor.exe**.
 2. **Add Files** / **Add Folder** (or drag them in): PDF, JPG, PNG, TIFF.
-3. Choose **New boxes apply to**:
-   * **All pages of all files** (red) – same position everywhere, e.g. a barcode or patient-details block
-     on a standard form;
-   * **All pages of this file** (blue);
-   * **This page only** (purple).
-4. **Drag on the page** to draw a box. Draw as many as you need. Use **Move / resize** to adjust
-   (drag a box to move it, drag an edge to resize, **Delete** removes the selected box).
-   Flip through pages/files to check the boxes sit in the right place.
+3. **Drag on the page** to draw a box. The new box stays selected.
+4. Pick **Box applies to** – it changes the selected box (and is used for the next boxes you draw).
+   These choices work for the **whole batch**, so you set them once, not per file:
+   * **Every page – all files** (red)
+   * **Page N only – all files** (orange) – e.g. page 1 of every file
+   * **Last page only – all files** (teal) – e.g. the signature page, whatever the page count
+   * **Page N of this file only** (purple) – an exception for one file
+   Each box shows a small label saying where it applies. To change a box later, click
+   **Move / resize**, click the box, and choose a new **Box applies to**. Drag a box to move it,
+   drag an edge to resize, **Delete** removes it. Flip through pages/files to check.
 5. **Save Redacted Files** → `name_redacted.pdf` in the folder you chose. Originals are never changed.
 
 ## Why it is fast

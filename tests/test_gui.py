@@ -164,23 +164,22 @@ def test_area_window_workflow(app, tmp_path):
     src = tmp_path / "in"
     src.mkdir()
     make_scanned_pdf(src / "a.pdf", specs=({"bw": True}, {}))
-    make_scanned_pdf(src / "b.pdf", specs=({},))
+    make_scanned_pdf(src / "b.pdf", specs=({}, {}))
     win = AreaWindow()
     win._quiet = True
     win.show()
     win.ed_out.setText(str(tmp_path / "out"))
     win.add_paths([str(src)])
-    app.processEvents()
-    assert [it.path.name for it in win.items] == ["a.pdf", "b.pdf"] and win.items[0].pages == 2
     for _ in range(10):
         app.processEvents()
+    assert [it.path.name for it in win.items] == ["a.pdf", "b.pdf"] and win.items[0].pages == 2
     v = win.view
     v.set_zoom(0.5)
     assert win.btn_draw.isChecked() and v.draw_mode
     vp = v.viewport()
-    sr = v.sceneRect()
 
     def at(fx, fy):  # viewport point for a fraction of the page (the page may be centred in the view)
+        sr = v.sceneRect()
         return v.mapFromScene(QPointF(sr.width() * fx, sr.height() * fy))
 
     def drag(a, b):
@@ -189,28 +188,51 @@ def test_area_window_workflow(app, tmp_path):
         QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b)
         app.processEvents()
 
-    v.centerOn(sr.width() * 0.5, sr.height() * 0.2)
-    app.processEvents()
+    def centre():
+        sr = v.sceneRect()
+        v.centerOn(sr.width() * 0.5, sr.height() * 0.2)
+        app.processEvents()
+
+    # 1) draw a box (default: every page, all files) ...
+    centre()
     drag(at(0.65, 0.08), at(0.95, 0.15))
     assert len(win.boxes) == 1 and win.boxes[0].scope == "all"
     assert abs(win.boxes[0].box.x - 0.65) < 0.02
-    # a page-only box on page 2
-    win.next_page()
-    win.cmb_scope.setCurrentIndex(2)
-    sr = v.sceneRect()
-    v.centerOn(sr.width() * 0.5, sr.height() * 0.2)
+    # ... it stays selected, so switching the dropdown changes THAT box (the reported problem)
+    assert win._selected_boxes() == win.boxes
+    win.cmb_scope.setCurrentIndex(win.cmb_scope.findData("page"))
     app.processEvents()
+    assert win.boxes[0].scope == "page" and win.boxes[0].page == 0 and len(win.boxes) == 1
+    # shown on page 1 of a.pdf, not on page 2; and on page 1 of b.pdf without doing anything there
+    assert len(win._shown) == 1
+    win.next_page()
+    assert len(win._shown) == 0
+    win.tree.setCurrentItem(win.tree.topLevelItem(1))
+    app.processEvents()
+    assert win.cur == 1 and len(win._shown) == 1
+    # 2) new boxes now use "page" scope: draw one on page 2 of b.pdf -> applies to page 2 of a.pdf too
+    win.next_page()
+    centre()
     drag(at(0.10, 0.20), at(0.30, 0.25))
     assert len(win.boxes) == 2 and win.boxes[1].scope == "page" and win.boxes[1].page == 1
-    win.prev_page()
-    assert len(win._shown) == 1  # the page-only box is not shown on page 1
+    win.tree.setCurrentItem(win.tree.topLevelItem(0))
+    app.processEvents()
+    win.next_page()
+    assert len(win._shown) == 1
     win.save()
     t = time.time()
-    while (win.runner.busy) and time.time() - t < 120:
+    while win.runner.busy and time.time() - t < 120:
         app.processEvents()
         time.sleep(0.02)
     for _ in range(20):
         app.processEvents()
-    assert (tmp_path / "out" / "a_redacted.pdf").exists() and (tmp_path / "out" / "b_redacted.pdf").exists()
-    assert len(pdfium.PdfDocument(str(tmp_path / "out" / "a_redacted.pdf"))) == 2
+    for name in ("a_redacted.pdf", "b_redacted.pdf"):
+        d = pdfium.PdfDocument(str(tmp_path / "out" / name))
+        assert len(d) == 2
+        for pi, (fx, fy) in enumerate(((0.8, 0.11), (0.2, 0.225))):
+            img = d[pi].render(scale=0.5).to_pil().convert("L")
+            assert img.getpixel((int(img.width * fx), int(img.height * fy))) < 30, (name, pi)
+            other = d[1 - pi].render(scale=0.5).to_pil().convert("L")
+            assert other.getpixel((int(other.width * fx), int(other.height * fy))) > 128, (name, pi)
+        d.close()
     win.close()
